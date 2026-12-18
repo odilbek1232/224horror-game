@@ -1,9 +1,0 @@
-{
-  "name": "qorongu-telegram-mini-app",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Qorong'u — top-down multiplayer horror hide-and-seek prototype",
-  "main": "server.js",
-  "scripts": {"start": "node server.js"},
-  "dependencies": {"express": "^4.21.2", "socket.io": "^4.8.1"}
-}
