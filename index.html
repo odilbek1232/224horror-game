@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090d12">
+<title>Qorong‘u — Multiplayer</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+*{box-sizing:border-box;touch-action:none}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080c11;color:#e8edf4;font-family:system-ui,Arial}
+#game{display:block;width:100vw;height:100dvh;background:#10151a}
+#hud{position:fixed;top:env(safe-area-inset-top,8px);left:0;right:0;display:flex;justify-content:space-between;padding:10px 13px;pointer-events:none;text-shadow:0 2px 5px #000;font-weight:700}
+.pill{background:#101820d9;border:1px solid #52606b;border-radius:12px;padding:7px 10px;font-size:13px}
+#status{position:fixed;top:58px;left:50%;transform:translateX(-50%);background:#121b24dd;padding:7px 12px;border-radius:10px;font-size:12px;white-space:nowrap;pointer-events:none}
+#controls{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 20px}
+#stick{width:116px;height:116px;border-radius:50%;border:2px solid #9eabb755;background:#9eabb722;position:relative}
+#knob{width:48px;height:48px;border-radius:50%;position:absolute;left:32px;top:32px;background:#c9d5dfaa;border:2px solid #e6edf4}
+.actions{display:grid;grid-template-columns:repeat(2,62px);gap:10px}
+.action{width:62px;height:62px;border-radius:50%;border:1px solid #91a0ae;background:#17232ddd;color:#fff;font-size:12px;font-weight:800;box-shadow:0 4px 14px #0008}
+.action b{display:block;font-size:21px;line-height:22px}.action:active{background:#27617a}
+#overlay{position:fixed;inset:0;background:radial-gradient(ellipse,#18232d,#05080c 75%);display:flex;align-items:center;justify-content:center;padding:22px;text-align:center}
+.panel{width:min(440px,100%);background:#101820;border:1px solid #394957;border-radius:20px;padding:24px;box-shadow:0 18px 60px #000a}
+h1{letter-spacing:3px;margin:0 0 8px;font-size:32px;color:#e7edf2}p{color:#aab7c3;line-height:1.5;font-size:14px}
+input{width:100%;padding:13px;border-radius:10px;border:1px solid #52616c;background:#080e14;color:white;font-size:16px;margin:8px 0}
+button.primary{width:100%;padding:14px;border:0;border-radius:11px;background:#b27a32;color:#fff;font-size:16px;font-weight:800;margin-top:10px}
+.small{font-size:11px;color:#80909e}
+.hidden{display:none!important}
+</style></head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><div class="pill" id="role">Kutilyapti…</div><div class="pill" id="clock">03:00</div><div class="pill" id="players">0/12</div></div>
+<div id="status">Serverga ulanmoqda…</div>
+<div id="controls" class="hidden">
+ <div id="stick"><div id="knob"></div></div>
+ <div class="actions">
+  <button class="action" id="use"><b>Ｅ</b>ISHLATISH</button>
+  <button class="action hidden" id="sword"><b>⚔</b>HUJUM</button>
+  <button class="action hidden" id="lamp"><b>🔦</b>FONAR</button>
+  <button class="action" id="battery"><b>＋</b>YORDAM</button>
+ </div>
+</div>
+<div id="overlay"><div class="panel">
+ <h1>QORONG‘U</h1><p>14 ta xona. 12 tagacha o‘yinchi. Kimdir yashirinadi, kimdir ov qiladi.</p>
+ <input id="nick" maxlength="16" placeholder="O‘yinchi nomi" value="O‘yinchi">
+ <input id="room" maxlength="12" placeholder="Xona kodi (masalan: QORONGU)" value="QORONGU">
+ <button class="primary" id="join">O‘YINGA KIRISH</button>
+ <p class="small">Bu sinov versiyasi. O‘yin boshlanishi uchun kamida 5 o‘yinchi kerak.</p>
+ </div></div>
+<script>
+const socket=io(); const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const overlay=document.getElementById('overlay'),controls=document.getElementById('controls');
+let state=null,me=null,joy={x:0,y:0},drag=false,center={x:0,y:0},lastSend=0;
+function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+addEventListener('resize',resize);resize();
+function say(t){document.getElementById('status').textContent=t}
+document.getElementById('join').onclick=()=>{socket.emit('join',{name:document.getElementById('nick').value.trim()||'O‘yinchi',room:document.getElementById('room').value.trim().toUpperCase()||'QORONGU',initData:window.Telegram?.WebApp?.initData||''})};
+socket.on('connect',()=>say('Serverga ulandi. Xonaga kiring.'));
+socket.on('joined',d=>{me=d.id;overlay.classList.add('hidden');controls.classList.remove('hidden');say(d.message)});
+socket.on('errorMsg',m=>say(m));
+socket.on('snapshot',s=>{state=s;let p=s.players.find(x=>x.id===me);if(p){document.getElementById('role').textContent=p.roleLabel+(p.hidden?' · YASHIRIN');document.getElementById('sword').classList.toggle('hidden',!['knight','monster'].includes(p.role));document.getElementById('lamp').classList.toggle('hidden',p.role!=='monster');}document.getElementById('clock').textContent=s.phase==='hide'?'YASHIRIN '+s.remaining+'s':s.phase==='play'?'03:'+String(s.remaining%60).padStart(2,'0'):s.phase==='ended'?'TUGADI':'KUTISH';document.getElementById('players').textContent=s.players.length+'/12';say(s.message||'')});
+socket.on('gameOver',m=>say(m));
+function send(action,extra={}){socket.emit('action',{action,...extra})}
+const stick=document.getElementById('stick'),knob=document.getElementById('knob');
+function setJoy(e){let r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,max=37,l=Math.hypot(x,y)||1;if(l>max){x=x/l*max;y=y/l*max}joy={x:x/max,y:y/max};knob.style.transform=`translate(${x}px,${y}px)`;}
+stick.addEventListener('pointerdown',e=>{drag=true;stick.setPointerCapture(e.pointerId);setJoy(e)});
+stick.addEventListener('pointermove',e=>{if(drag)setJoy(e)});
+function stopJoy(){drag=false;joy={x:0,y:0};knob.style.transform=''}
+stick.addEventListener('pointerup',stopJoy);stick.addEventListener('pointercancel',stopJoy);
+document.getElementById('use').onclick=()=>send('use');
+document.getElementById('sword').onclick=()=>send('attack');
+document.getElementById('lamp').onclick=()=>send('lamp');
+document.getElementById('battery').onclick=()=>send('battery');
+function draw(){
+ const w=innerWidth,h=innerHeight;ctx.clearRect(0,0,w,h);ctx.fillStyle='#090e13';ctx.fillRect(0,0,w,h);
+ if(!state){requestAnimationFrame(draw);return}
+ const map=state.map,scale=Math.min((w-30)/map.width,(h-170)/map.height),ox=(w-map.width*scale)/2,oy=(h-map.height*scale)/2+10;
+ ctx.save();ctx.translate(ox,oy);ctx.scale(scale,scale);
+ // floor tiles
+ for(let y=0;y<map.height;y++)for(let x=0;x<map.width;x++){let v=map.tiles[y][x];ctx.fillStyle=v?'#29333a':'#0b1117';ctx.fillRect(x,y,1,1);if(v){ctx.strokeStyle='#3d4850';ctx.lineWidth=.025;ctx.strokeRect(x,y,1,1)}}
+ map.cabinets.forEach(c=>{ctx.fillStyle='#6b4a2c';ctx.fillRect(c.x-.28,c.y-.32,.56,.64);ctx.strokeStyle='#b48a55';ctx.lineWidth=.06;ctx.strokeRect(c.x-.28,c.y-.32,.56,.64);ctx.fillStyle='#e4c28a';ctx.fillRect(c.x+.13,c.y-.04,.05,.08)});
+ map.batteries.forEach(b=>{ctx.fillStyle='#9de7ff';ctx.fillRect(b.x-.12,b.y-.18,.24,.36);ctx.fillStyle='#173a4b';ctx.fillRect(b.x-.04,b.y-.1,.08,.2)});
+ if(map.key){ctx.fillStyle='#ffd45c';ctx.beginPath();ctx.arc(map.key.x,map.key.y,.17,0,7);ctx.fill();ctx.fillRect(map.key.x,map.key.y-.04,.38,.08)}
+ const players=state.players;const mep=players.find(p=>p.id===me);let visibleRadius=mep?.role==='monster'?(mep.lamp?9:5):3.5;
+ // darkness mask; map remains dark except local vision
+ ctx.fillStyle='rgba(0,0,0,.94)';ctx.fillRect(0,0,map.width,map.height);
+ if(mep){let grad=ctx.createRadialGradient(mep.x,mep.y,.4,mep.x,mep.y,visibleRadius);grad.addColorStop(0,'rgba(0,0,0,0)');grad.addColorStop(.65,'rgba(0,0,0,.15)');grad.addColorStop(1,'rgba(0,0,0,.97)');ctx.globalCompositeOperation='destination-out';ctx.fillStyle=grad;ctx.beginPath();ctx.arc(mep.x,mep.y,visibleRadius,0,7);ctx.fill();ctx.globalCompositeOperation='source-over';}
+ // redraw visible floor layer through darkness
+ players.forEach(p=>{if(p.id===me||p.visible){ctx.fillStyle=p.role==='monster'?'#e54b4b':p.role==='knight'?'#e6d17a':p.role==='traitor'?'#a58bd8':'#8ac7d9';ctx.beginPath();ctx.arc(p.x,p.y,.24,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='.22px sans-serif';ctx.textAlign='center';ctx.fillText(p.name.slice(0,8),p.x,p.y-.35)}});
+ // player light halo
+ if(mep){ctx.save();ctx.globalCompositeOperation='lighter';let g=ctx.createRadialGradient(mep.x,mep.y,.2,mep.x,mep.y,visibleRadius);g.addColorStop(0,mep.role==='monster'?'rgba(255,210,130,.28)':'rgba(160,200,255,.18)');g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(mep.x,mep.y,visibleRadius,0,7);ctx.fill();ctx.restore()}
+ ctx.restore();requestAnimationFrame(draw)
+}draw();
+setInterval(()=>{if(state&&me)socket.emit('move',{x:joy.x,y:joy.y})},50);
+</script></body></html>
